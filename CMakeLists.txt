@@ -22,6 +22,7 @@ add_compile_options(-Wall -Wextra -Wno-unused-parameter)
 
 add_library(spoleanlib STATIC
     src/Loader.cpp
+    src/Type.cpp
 )
 target_include_directories(spoleanlib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 llvm_map_components_to_libnames(SPOLEAN_LLVM_LIBS core irreader bitreader support)

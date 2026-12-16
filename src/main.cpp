@@ -22,16 +22,17 @@ cl::opt<std::string> OutputFile("o", cl::desc("Output file (default: stdout)"),
                                 cl::cat(Category));
 
 int main(int Argc, char **Argv) {
-  InitLLVM X(Argc, Argv);
-  cl::HideUnrelatedOptions(Category);
-  cl::ParseCommandLineOptions(Argc, Argv,
-                              "spolean: LLVM IR to structured Lean code\n");
+    InitLLVM X(Argc, Argv);
+    cl::HideUnrelatedOptions(Category);
+    cl::ParseCommandLineOptions(Argc, Argv,
+                                "spolean: LLVM IR to structured Lean code\n");
 
-  LLVMContext Context;
-  SMDiagnostic Err;
-  std::unique_ptr<llvm::Module> M = parseIRFile(InputFile, Err, Context);
-  if (!M) {
-    Err.print(Argv[0], errs());
-    return 1;
-  }
+    LLVMContext Context;
+    SMDiagnostic Err;
+    std::unique_ptr<llvm::Module> M = parseIRFile(InputFile, Err, Context);
+    if (!M) {
+        Err.print(Argv[0], errs());
+        return 1;
+    }
+    spolean::Module m = spolean::loadModule(*M);
 }
