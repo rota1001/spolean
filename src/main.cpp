@@ -1,0 +1,37 @@
+#include "Loader.h"
+#include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/Module.h"
+#include "llvm/IRReader/IRReader.h"
+#include "llvm/Support/CommandLine.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/InitLLVM.h"
+#include "llvm/Support/LineIterator.h"
+#include "llvm/Support/MemoryBuffer.h"
+#include "llvm/Support/SourceMgr.h"
+#include "llvm/Support/ToolOutputFile.h"
+#include "llvm/Support/WithColor.h"
+#include "llvm/Support/raw_ostream.h"
+#include <iostream>
+using namespace llvm;
+
+cl::OptionCategory Category("spolean options");
+cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input .bc/.ll>"),
+                               cl::Required, cl::cat(Category));
+cl::opt<std::string> OutputFile("o", cl::desc("Output file (default: stdout)"),
+                                cl::value_desc("file"), cl::init("-"),
+                                cl::cat(Category));
+
+int main(int Argc, char **Argv) {
+  InitLLVM X(Argc, Argv);
+  cl::HideUnrelatedOptions(Category);
+  cl::ParseCommandLineOptions(Argc, Argv,
+                              "spolean: LLVM IR to structured Lean code\n");
+
+  LLVMContext Context;
+  SMDiagnostic Err;
+  std::unique_ptr<llvm::Module> M = parseIRFile(InputFile, Err, Context);
+  if (!M) {
+    Err.print(Argv[0], errs());
+    return 1;
+  }
+}
