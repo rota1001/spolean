@@ -7,9 +7,49 @@
 #include <variant>
 #include <vector>
 
+#include "Expr.h"
+#include "Stmt.h"
 #include "Type.h"
 
 namespace spolean {
+
+struct Phi {
+    std::string Dst;
+    // {predecessor block index,  incoming value}
+    std::vector<std::pair<unsigned, ExprRef>> Incoming;
+};
+
+struct ExitTerm {};
+
+struct BranchTerm {
+    unsigned Succ;
+};
+
+struct CondBranchTerm {
+    ExprRef Cond;
+    unsigned TrueSucc;
+    unsigned FalseSucc;
+};
+
+struct SwitchTerm {
+    ExprRef Cond;
+    unsigned Default;
+    std::vector<std::pair<llvm::APInt, unsigned>> Cases;
+};
+
+using Terminator =
+    std::variant<ExitTerm, BranchTerm, CondBranchTerm, SwitchTerm>;
+
+struct CfgBlock {
+    std::string Name;
+    std::vector<Phi> Phis;
+    Block Body;
+    Terminator Term;
+};
+
+struct CfgFunction {
+    std::vector<CfgBlock> Blocks;
+};
 
 struct StructField {
     std::string Name;
@@ -29,6 +69,7 @@ struct GlobalVar {
     bool IsConstant = false;
     uint64_t Size = 0;
     uint64_t Align = 0;
+    ExprRef Init;
 };
 
 struct Param {
@@ -42,6 +83,7 @@ struct Function {
     std::vector<Param> Params;
     bool IsDeclaration = false;
     bool IsPrimitive = false;
+    std::optional<CfgFunction> Cfg;
 };
 
 struct Module {
