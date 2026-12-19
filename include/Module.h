@@ -82,6 +82,7 @@ struct Function {
     TypeRef ReturnTy;
     std::vector<Param> Params;
     bool IsDeclaration = false;
+    /// Specified in Lean; see LoaderOptions::Primitives.
     bool IsPrimitive = false;
     std::optional<CfgFunction> Cfg;
     std::optional<Block> Body;

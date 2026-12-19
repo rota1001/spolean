@@ -1,5 +1,5 @@
-#include "Structurizer.h"
-#include "FlowGraph.h"
+#include "frontend/Structurizer.h"
+#include "frontend/FlowGraph.h"
 
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/Support/raw_ostream.h"

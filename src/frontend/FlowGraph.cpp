@@ -1,4 +1,4 @@
-#include "FlowGraph.h"
+#include "frontend/FlowGraph.h"
 #include "Support.h"
 
 #include "llvm/Support/raw_ostream.h"
