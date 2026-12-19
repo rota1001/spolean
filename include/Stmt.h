@@ -11,6 +11,14 @@ struct Stmt;
 using StmtRef = std::shared_ptr<const Stmt>;
 using Block = std::vector<StmtRef>;
 
+/// Identifies, during structurization, the loop a Break or Continue leaves
+/// and, for Break, the node control flow reaches afterwards.
+struct LoopTag {
+    static constexpr int None = -1;
+    int Head = None;
+    int Exit = None;
+};
+
 struct AssignStmt {
     std::string Dst;
     ExprRef Value;
@@ -75,6 +83,18 @@ struct IfStmt {
     Block Else;
 };
 
+struct LoopStmt {
+    Block Body;
+};
+
+struct BreakStmt {
+    LoopTag Tag;
+};
+
+struct ContinueStmt {
+    LoopTag Tag;
+};
+
 struct ReturnStmt {
     ExprRef Value; /// Null for void
 };
@@ -89,7 +109,8 @@ struct Stmt {
     using Node =
         std::variant<AssignStmt, LoadStmt, StoreStmt, AllocaStmt, CallStmt,
                      AtomicRmwStmt, CmpXchgStmt, FenceStmt, AssumeStmt, IfStmt,
-                     ReturnStmt, UnreachableStmt, UnsupportedStmt>;
+                     LoopStmt, BreakStmt, ContinueStmt, ReturnStmt,
+                     UnreachableStmt, UnsupportedStmt>;
     Node Value;
 
     template <typename T> static StmtRef make(T Node) {
@@ -101,9 +122,6 @@ struct Stmt {
 };
 
 const char *getName(RmwOp Op);
-
-/// Number of statements in \p B, counting nested statements.
-size_t countStatements(const Block &B);
 
 } // namespace spolean
 

@@ -1,4 +1,5 @@
 #include "Loader.h"
+#include "Structurizer.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IRReader/IRReader.h"
@@ -34,5 +35,16 @@ int main(int Argc, char **Argv) {
         Err.print(Argv[0], errs());
         return 1;
     }
-    spolean::Module m = spolean::loadModule(*M);
+    spolean::Module Mod = spolean::loadModule(*M);
+    for (spolean::Function &F : Mod.Functions) {
+        if (!F.Cfg)
+            continue;
+        Expected<spolean::Block> Body = spolean::structurize(*F.Cfg, {});
+        if (!Body) {
+            WithColor::warning()
+                << F.Name << ": " << toString(Body.takeError()) << "\n";
+            continue;
+        }
+        F.Body = std::move(*Body);
+    }
 }

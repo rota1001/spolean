@@ -84,6 +84,7 @@ struct Function {
     bool IsDeclaration = false;
     bool IsPrimitive = false;
     std::optional<CfgFunction> Cfg;
+    std::optional<Block> Body;
 };
 
 struct Module {
