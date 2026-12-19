@@ -1,0 +1,5 @@
+name = "spolean"
+defaultTargets = ["Spolean"]
+
+[[lean_lib]]
+name = "Spolean"
