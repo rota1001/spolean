@@ -72,7 +72,6 @@ private:
 
     void refresh();
     bool hasSelfLoop(int N) const;
-    bool hasPredFrom(int N, int From) const;
     bool inScc(int N, int Scc) const {
         return N != NoNode && Sccs.SccOf[N] == Scc;
     }
@@ -107,13 +106,6 @@ void Structurizer::refresh() {
 bool Structurizer::hasSelfLoop(int N) const {
     for (const Edge &E : G.node(N).Succs)
         if (E.To == N)
-            return true;
-    return false;
-}
-
-bool Structurizer::hasPredFrom(int N, int From) const {
-    for (const PredRef &P : Preds[N])
-        if (P.From == From)
             return true;
     return false;
 }
@@ -401,7 +393,7 @@ bool Structurizer::constructLoop(int N) {
 bool Structurizer::duplicateNode(int N) {
     auto &Node = G.node(N);
     if (Node.Succs.size() > 1 || Preds[N].size() < 2 ||
-        !Node.LoopRefs.empty() || hasSelfLoop(N) || hasPredFrom(N, N))
+        !Node.LoopRefs.empty() || hasSelfLoop(N))
         return false;
 
     Block Tail = Node.Body;

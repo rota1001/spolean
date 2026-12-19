@@ -54,7 +54,6 @@ struct CfgFunction {
 struct StructField {
     std::string Name;
     uint64_t offset = 0;
-    uint64_t Size = 0;
 };
 
 struct Struct {

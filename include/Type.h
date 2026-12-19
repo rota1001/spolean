@@ -24,9 +24,6 @@ public:
     static TypeRef getUnsupported(std::string Description);
 
     Kind getKind() const { return TheKind; }
-    bool isVoid() const { return TheKind == Kind::Void; }
-    bool isInt() const { return TheKind == Kind::Int; }
-    bool isPtr() const { return TheKind == Kind::Ptr; }
 
     /// Bit width of an integer type.
     unsigned getBits() const { return Bits; }
@@ -35,9 +32,6 @@ public:
     /// Fields of a struct, or the single element type of an array or vector.
     const std::vector<TypeRef> &getElements() const { return Elements; }
     const std::string &getDescription() const { return Description; }
-
-    /// Structural equality.
-    bool equals(const Type &Other) const;
 
 private:
     explicit Type(Kind K) : TheKind(K) {}

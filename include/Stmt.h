@@ -44,8 +44,7 @@ struct AllocaStmt {
     uint64_t Size;
 };
 
-/// A direct, indirect or primitive call. Inline assembly is turned into a
-/// call to a named primitive by the loader.
+/// A direct, indirect or primitive call.
 struct CallStmt {
     std::optional<std::string> Dst;
     ExprRef Callee;

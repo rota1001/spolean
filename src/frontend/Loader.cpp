@@ -1,7 +1,6 @@
 #include "frontend/Loader.h"
 #include "Module.h"
 #include "llvm/ADT/DenseMap.h"
-#include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DataLayout.h"
@@ -14,7 +13,6 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/Support/raw_ostream.h"
-#include <map>
 
 using namespace llvm;
 
@@ -583,9 +581,8 @@ void ModuleLoader::loadStructs() {
             if (!Member || Member->getTag() != dwarf::DW_TAG_member ||
                 Member->getName().empty())
                 continue;
-            NewStruct.Fields.push_back({Member->getName().str(),
-                                        Member->getOffsetInBits() / 8,
-                                        Member->getSizeInBits() / 8});
+            NewStruct.Fields.push_back(
+                {Member->getName().str(), Member->getOffsetInBits() / 8});
         }
         Result.Structs.push_back(std::move(NewStruct));
     }

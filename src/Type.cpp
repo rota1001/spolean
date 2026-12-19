@@ -46,15 +46,4 @@ TypeRef Type::getUnsupported(std::string Description) {
     return TypeRef(T);
 }
 
-bool Type::equals(const Type &Other) const {
-    if (TheKind != Other.TheKind || Bits != Other.Bits ||
-        Count != Other.Count || Description != Other.Description ||
-        Elements.size() != Other.Elements.size())
-        return false;
-    for (size_t I = 0; I < Elements.size(); ++I)
-        if (!Elements[I]->equals(*Other.Elements[I]))
-            return false;
-    return true;
-}
-
 } // namespace spolean

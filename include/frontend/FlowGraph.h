@@ -52,7 +52,6 @@ public:
     int addNode(std::string Name, Block Body = {});
     void removeNode(int N) { Nodes[N].Alive = false; }
     std::vector<int> liveNodes() const;
-    size_t size() const { return Nodes.size(); }
 
     std::vector<std::vector<PredRef>> computePredecessors() const;
     SccInfo computeSccs() const;
