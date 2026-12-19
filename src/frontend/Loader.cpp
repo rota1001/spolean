@@ -50,7 +50,8 @@ private:
 
 class ModuleLoader {
 public:
-    ModuleLoader(const llvm::Module &M) : M(M), DL(M.getDataLayout()) {}
+    ModuleLoader(const llvm::Module &M, const LoaderOptions &Options)
+        : M(M), DL(M.getDataLayout()), Options(Options) {}
     Module load();
     const DataLayout &dataLayout() const { return DL; }
 
@@ -60,6 +61,7 @@ private:
 
     const llvm::Module &M;
     const DataLayout &DL;
+    const LoaderOptions &Options;
     Module Result;
 };
 
@@ -621,8 +623,8 @@ Module ModuleLoader::load() {
         Fn.ReturnTy = convertType(*F.getReturnType());
         Fn.Params = Loader.params();
         Fn.IsDeclaration = F.isDeclaration();
-        // TODO: Deal with primitive functions
-        if (!F.isDeclaration())
+        Fn.IsPrimitive = Options.Primitives.count(Fn.Name);
+        if (!Fn.IsDeclaration && !Fn.IsPrimitive)
             Fn.Cfg = Loader.load();
         Result.Functions.push_back(std::move(Fn));
     }
@@ -630,6 +632,8 @@ Module ModuleLoader::load() {
     return std::move(Result);
 }
 
-Module loadModule(const llvm::Module &M) { return ModuleLoader(M).load(); }
+Module loadModule(const llvm::Module &M, const LoaderOptions &Options) {
+    return ModuleLoader(M, Options).load();
+}
 
 } // namespace spolean

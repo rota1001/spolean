@@ -21,6 +21,9 @@ cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input .bc/.ll>"),
 cl::opt<std::string> OutputFile("o", cl::desc("Output file (default: stdout)"),
                                 cl::value_desc("file"), cl::init("-"),
                                 cl::cat(Category));
+cl::list<std::string> Primitives(
+    "primitive", cl::desc("Treat functions as primitives specified in Lean"),
+    cl::value_desc("name,..."), cl::CommaSeparated, cl::cat(Category));
 
 int main(int Argc, char **Argv) {
     InitLLVM X(Argc, Argv);
@@ -35,7 +38,13 @@ int main(int Argc, char **Argv) {
         Err.print(Argv[0], errs());
         return 1;
     }
-    spolean::Module Mod = spolean::loadModule(*M);
+    spolean::LoaderOptions LoaderOpts;
+    LoaderOpts.Primitives.insert(Primitives.begin(), Primitives.end());
+    for (const std::string &Name : LoaderOpts.Primitives)
+        if (!M->getFunction(Name))
+            WithColor::warning()
+                << "primitive '" << Name << "' is not in this module\n";
+    spolean::Module Mod = spolean::loadModule(*M, LoaderOpts);
     for (spolean::Function &F : Mod.Functions) {
         if (!F.Cfg)
             continue;

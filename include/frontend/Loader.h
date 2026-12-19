@@ -3,13 +3,22 @@
 
 #include "Module.h"
 
+#include <set>
+#include <string>
+
 namespace llvm {
 class Module;
 };
 
 namespace spolean {
 
-Module loadModule(const llvm::Module &M);
+struct LoaderOptions {
+    /// Functions whose meaning is given by a Lean specification instead of
+    /// their code.
+    std::set<std::string> Primitives;
+};
+
+Module loadModule(const llvm::Module &M, const LoaderOptions &Options = {});
 
 }; // namespace spolean
 
