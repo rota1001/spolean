@@ -5,7 +5,6 @@
 #include "llvm/ADT/APInt.h"
 #include <cstdint>
 #include <memory>
-#include <set>
 #include <string>
 #include <utility>
 #include <variant>
@@ -150,16 +149,6 @@ struct Expr {
         return std::get_if<T>(&Value);
     }
 };
-
-const char *getName(BinaryOp Op);
-const char *getName(Predicate Pred);
-const char *getName(CastOp Op);
-
-/// Returns true if E reads the local variable Name.
-bool readsVariable(const Expr &E, const std::string &Name);
-
-/// Adds the local variables read by E to Out.
-void collectVariables(const Expr &E, std::set<std::string> &Out);
 
 } // namespace spolean
 

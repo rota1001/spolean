@@ -1,3 +1,4 @@
+#include "backend/LeanPrinter.h"
 #include "frontend/Loader.h"
 #include "frontend/Structurizer.h"
 #include "llvm/IR/LLVMContext.h"
@@ -21,6 +22,9 @@ cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input .bc/.ll>"),
 cl::opt<std::string> OutputFile("o", cl::desc("Output file (default: stdout)"),
                                 cl::value_desc("file"), cl::init("-"),
                                 cl::cat(Category));
+cl::opt<std::string> Namespace("namespace",
+                               cl::desc("Lean namespace of the output"),
+                               cl::init("Generated"), cl::cat(Category));
 cl::list<std::string> Primitives(
     "primitive", cl::desc("Treat functions as primitives specified in Lean"),
     cl::value_desc("name,..."), cl::CommaSeparated, cl::cat(Category));
@@ -45,15 +49,32 @@ int main(int Argc, char **Argv) {
             WithColor::warning()
                 << "primitive '" << Name << "' is not in this module\n";
     spolean::Module Mod = spolean::loadModule(*M, LoaderOpts);
+
+    if (Mod.PtrBits != 32) {
+        WithColor::error() << "only 32-bit targets are supported, but "
+                           << InputFile << " has " << Mod.PtrBits
+                           << "-bit pointers\n";
+        return 1;
+    }
     for (spolean::Function &F : Mod.Functions) {
         if (!F.Cfg)
             continue;
         Expected<spolean::Block> Body = spolean::structurize(*F.Cfg, {});
         if (!Body) {
-            WithColor::warning()
-                << F.Name << ": " << toString(Body.takeError()) << "\n";
+            F.Error = toString(Body.takeError());
+            WithColor::warning() << F.Name << ": " << F.Error << "\n";
             continue;
         }
         F.Body = std::move(*Body);
     }
+
+    std::error_code EC;
+    ToolOutputFile Out(OutputFile, EC, sys::fs::OF_Text);
+    if (EC) {
+        WithColor::error() << "cannot open " << OutputFile << ": "
+                           << EC.message() << "\n";
+        return 1;
+    }
+    spolean::printLean(Mod, {Namespace}, Out.os());
+    Out.keep();
 }

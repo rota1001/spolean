@@ -611,6 +611,7 @@ void ModuleLoader::loadGlobals() {
 
 Module ModuleLoader::load() {
     Result.SourceFile = M.getSourceFileName();
+    Result.PtrBits = DL.getPointerSizeInBits();
     loadStructs();
     loadGlobals();
 

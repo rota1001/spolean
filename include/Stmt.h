@@ -121,8 +121,6 @@ struct Stmt {
     }
 };
 
-const char *getName(RmwOp Op);
-
 } // namespace spolean
 
 #endif // SPOLEAN_STMT_H

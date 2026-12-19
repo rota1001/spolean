@@ -25,6 +25,7 @@ add_library(spoleanlib STATIC
     src/Type.cpp
     src/frontend/FlowGraph.cpp
     src/frontend/Structurizer.cpp
+    src/backend/LeanPrinter.cpp
 )
 target_include_directories(spoleanlib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 llvm_map_components_to_libnames(SPOLEAN_LLVM_LIBS core irreader bitreader support)

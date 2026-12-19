@@ -86,10 +86,14 @@ struct Function {
     bool IsPrimitive = false;
     std::optional<CfgFunction> Cfg;
     std::optional<Block> Body;
+    /// Why Cfg could not be turned into Body.
+    std::string Error;
 };
 
 struct Module {
     std::string SourceFile;
+    /// Width of a pointer on the target.
+    unsigned PtrBits = 0;
     std::vector<Struct> Structs;
     std::vector<GlobalVar> Globals;
     std::vector<Function> Functions;
