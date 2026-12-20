@@ -1,6 +1,5 @@
 namespace Spolean
 
-/-- Value types. Pointers are opaque, as in LLVM. -/
 inductive Ty where
   | void
   | int (bits : Nat)
