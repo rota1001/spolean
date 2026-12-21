@@ -1,3 +1,4 @@
 .vscode/*
 build/*
 /lean/.lake/
+/tests/lean/SpoleanTest/Gen/

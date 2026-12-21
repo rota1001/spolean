@@ -3,3 +3,8 @@ defaultTargets = ["Spolean"]
 
 [[lean_lib]]
 name = "Spolean"
+
+[[lean_lib]]
+name = "SpoleanTest"
+srcDir = "../tests/lean"
+globs = ["SpoleanTest.+"]

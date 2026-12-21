@@ -1,0 +1,36 @@
+name: CI
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install LLVM 18
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build llvm-18-dev clang-18 clang-format-18
+
+      - name: Check formatting
+        run: ./fmt.sh --check
+
+      - name: Build spolean
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DLLVM_DIR=/usr/lib/llvm-18/lib/cmake/llvm \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build build
+
+      - name: Generate the tests
+        run: tests/run.sh
+
+      - name: Allow the sandbox of lake check
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - uses: leanprover/lean-action@v1
+        with:
+          lake-package-directory: lean
+          build-args: "Spolean SpoleanTest"
+          test: false
+          lake-check: true
