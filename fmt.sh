@@ -10,7 +10,7 @@ cd "$(dirname "$0")"
 CLANG_FORMAT=${CLANG_FORMAT:-clang-format-18}
 command -v "$CLANG_FORMAT" >/dev/null 2>&1 || CLANG_FORMAT=clang-format
 
-FILES=$(find main.cpp src include -type f \
+FILES=$(find src include -type f \
     \( -name '*.cpp' -o -name '*.h' -o -name '*.hpp' \))
 
 if [ "$1" = "--check" ]; then
