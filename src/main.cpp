@@ -1,4 +1,5 @@
 #include "backend/LeanPrinter.h"
+#include "backend/LowSpecPrinter.h"
 #include "frontend/Loader.h"
 #include "frontend/Structurizer.h"
 #include "llvm/IR/LLVMContext.h"
@@ -19,9 +20,16 @@ cl::opt<std::string> InputFile(cl::Positional, cl::desc("<input .bc/.ll>"),
 cl::opt<std::string> OutputFile("o", cl::desc("Output file (default: stdout)"),
                                 cl::value_desc("file"), cl::init("-"),
                                 cl::cat(Category));
-cl::opt<std::string> Namespace("namespace",
-                               cl::desc("Lean namespace of the output"),
-                               cl::init("Generated"), cl::cat(Category));
+cl::opt<std::string>
+    Namespace("namespace",
+              cl::desc("Lean namespace of the output, also its module name"),
+              cl::init("Generated"), cl::cat(Category));
+cl::opt<std::string> LowFile("low-output",
+                             cl::desc("Also write the low specs to this file"),
+                             cl::value_desc("file"), cl::cat(Category));
+cl::opt<std::string> LowNamespace("low-namespace",
+                                  cl::desc("Lean namespace of the low specs"),
+                                  cl::init("Generated.Low"), cl::cat(Category));
 cl::list<std::string> Primitives(
     "primitive", cl::desc("Treat functions as primitives specified in Lean"),
     cl::value_desc("name,..."), cl::CommaSeparated, cl::cat(Category));
@@ -74,4 +82,15 @@ int main(int Argc, char **Argv) {
     }
     spolean::printLean(Mod, {Namespace}, Out.os());
     Out.keep();
+
+    if (LowFile.empty())
+        return 0;
+    ToolOutputFile Low(LowFile, EC, sys::fs::OF_Text);
+    if (EC) {
+        WithColor::error() << "cannot open " << LowFile << ": " << EC.message()
+                           << "\n";
+        return 1;
+    }
+    spolean::printLowSpec(Mod, {LowNamespace, Namespace}, Low.os());
+    Low.keep();
 }

@@ -8,8 +8,6 @@
 
 namespace spolean {
 
-namespace {
-
 std::string quote(const std::string &S) {
     std::string Out = "\"";
     for (unsigned char C : S) {
@@ -30,6 +28,52 @@ std::string quote(const std::string &S) {
 }
 
 std::string identifier(const std::string &Name) { return "«" + Name + "»"; }
+
+// Constructor names in lean/Spolean/Trusted/Syntax.lean.
+const char *getName(BinaryOp Op) {
+    switch (Op) {
+    case BinaryOp::Add:
+        return "add";
+    case BinaryOp::Sub:
+        return "sub";
+    case BinaryOp::Mul:
+        return "mul";
+    case BinaryOp::UDiv:
+        return "udiv";
+    case BinaryOp::SDiv:
+        return "sdiv";
+    case BinaryOp::URem:
+        return "urem";
+    case BinaryOp::SRem:
+        return "srem";
+    case BinaryOp::Shl:
+        return "shl";
+    case BinaryOp::LShr:
+        return "lshr";
+    case BinaryOp::AShr:
+        return "ashr";
+    case BinaryOp::And:
+        return "and";
+    case BinaryOp::Or:
+        return "or";
+    case BinaryOp::Xor:
+        return "xor";
+    }
+    llvm_unreachable("unknown binary operator");
+}
+
+std::string flags(const ArithFlags &F) {
+    std::vector<std::string> Set;
+    if (F.NUW)
+        Set.push_back("nuw := true");
+    if (F.NSW)
+        Set.push_back("nsw := true");
+    if (F.Exact)
+        Set.push_back("exact := true");
+    return Set.empty() ? "{}" : "{ " + llvm::join(Set, ", ") + " }";
+}
+
+namespace {
 
 std::string boolean(bool B) { return B ? "true" : "false"; }
 
@@ -80,38 +124,6 @@ std::string type(const Type &T) {
 }
 
 // Constructor names in lean/Spolean/Trusted/Syntax.lean.
-const char *getName(BinaryOp Op) {
-    switch (Op) {
-    case BinaryOp::Add:
-        return "add";
-    case BinaryOp::Sub:
-        return "sub";
-    case BinaryOp::Mul:
-        return "mul";
-    case BinaryOp::UDiv:
-        return "udiv";
-    case BinaryOp::SDiv:
-        return "sdiv";
-    case BinaryOp::URem:
-        return "urem";
-    case BinaryOp::SRem:
-        return "srem";
-    case BinaryOp::Shl:
-        return "shl";
-    case BinaryOp::LShr:
-        return "lshr";
-    case BinaryOp::AShr:
-        return "ashr";
-    case BinaryOp::And:
-        return "and";
-    case BinaryOp::Or:
-        return "or";
-    case BinaryOp::Xor:
-        return "xor";
-    }
-    llvm_unreachable("unknown binary operator");
-}
-
 const char *getName(Predicate Pred) {
     switch (Pred) {
     case Predicate::EQ:
@@ -182,17 +194,6 @@ const char *getName(RmwOp Op) {
         return "umin";
     }
     llvm_unreachable("unknown atomicrmw operator");
-}
-
-std::string flags(const ArithFlags &F) {
-    std::vector<std::string> Set;
-    if (F.NUW)
-        Set.push_back("nuw := true");
-    if (F.NSW)
-        Set.push_back("nsw := true");
-    if (F.Exact)
-        Set.push_back("exact := true");
-    return Set.empty() ? "{}" : "{ " + llvm::join(Set, ", ") + " }";
 }
 
 std::string expr(const Expr &E);

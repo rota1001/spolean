@@ -16,6 +16,16 @@ struct LeanPrinterOptions {
     std::string Namespace = "Generated";
 };
 
+/// A Lean string literal.
+std::string quote(const std::string &S);
+/// A Lean identifier, even if \p Name is a keyword.
+std::string identifier(const std::string &Name);
+
+/// The constructor of `BinOp`.
+const char *getName(BinaryOp Op);
+/// A value of `Flags`.
+std::string flags(const ArithFlags &F);
+
 void printLean(const Module &M, const LeanPrinterOptions &Options,
                llvm::raw_ostream &OS);
 
