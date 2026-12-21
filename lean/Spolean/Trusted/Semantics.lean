@@ -3,7 +3,7 @@ import Spolean.Trusted.Layer
 
 namespace Spolean
 
-inductive Outcome where
+inductive Res where
   | normal
   | brk
   | cont
@@ -19,7 +19,7 @@ or if a statement has no rule. The latter are still missing: `load`, `store`,
 `alloca`, `call`, `atomicrmw`, `cmpxchg` and `fence`. `unreachable` and
 `unsupported` have no rule on purpose. -/
 inductive Exec (P : Program) (L : Layer) (env : Env L) :
-    List Stmt → Locals → Machine L → Outcome → Locals → Machine L → Prop
+    List Stmt → Locals → Machine L → Res → Locals → Machine L → Prop
   | nil : Exec P L env [] l m .normal l m
   | assign :
       e.eval P.ptrBits l = some v →
