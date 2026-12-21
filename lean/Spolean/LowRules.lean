@@ -1,0 +1,206 @@
+import Spolean.Low
+import Spolean.Lemmas
+
+namespace Spolean
+
+/-- A loop ends and `Post` holds afterwards, if every iteration keeps `Inv` and
+makes `rank` smaller. -/
+theorem loop_rule {c : Ctx} {m : Machine c.L} {body : σ → M c (LoopStep σ β ρ)}
+    (Inv : σ → Machine c.L → Prop) (rank : σ → Nat) (Post : β ⊕ ρ → Machine c.L → Prop)
+    (step : ∀ s m, Inv s m → ∃ o m', body s m = some (o, m') ∧
+      match o with
+      | .next s' => Inv s' m' ∧ rank s' < rank s
+      | .brk b => Post (.inl b) m'
+      | .ret r => Post (.inr r) m')
+    (hs : Inv s m) : ∃ r m', loop body s m = some (r, m') ∧ Post r m' := by
+  induction h : rank s using Nat.strongRecOn generalizing s m with
+  | ind n ih =>
+    obtain ⟨o, m₁, hb, ho⟩ := step s m hs
+    rw [loop]
+    simp only [bind, StateT.bind, hb, Option.bind_some]
+    cases o with
+    | next s' => exact ih _ (h ▸ ho.2) ho.1 rfl
+    | brk b => exact ⟨_, _, rfl, ho⟩
+    | ret r => exact ⟨_, _, rfl, ho⟩
+
+/-- `loop` that stops with `none` after `n` iterations. Only used in proofs. -/
+private def loopN {c : Ctx} (body : σ → M c (LoopStep σ β ρ)) : Nat → σ → M c (β ⊕ ρ)
+  | 0, _ => failure
+  | n + 1, s => do
+    match ← body s with
+    | .next s => loopN body n s
+    | .brk b => return .inl b
+    | .ret r => return .inr r
+
+open Lean.Order in
+/-- A result of `loop` is a result of `loopN` for some `n`. -/
+private theorem loop_loopN {c : Ctx} (body : σ → M c (LoopStep σ β ρ)) :
+    ∀ s m r, loop body s m = some r → ∃ n, loopN body n s m = some r := by
+  apply loop.fixpoint_induct body
+    (motive := fun f => ∀ s m r, f s m = some r → ∃ n, loopN body n s m = some r)
+  · have h := fun (s : σ) (m : Machine c.L) => @admissible_apply σ (fun _ => M c (β ⊕ ρ)) _
+      (fun s x => ∀ r, x m = some r → ∃ n, loopN body n s m = some r) s
+      (admissible_apply (β := fun _ => Option ((β ⊕ ρ) × Machine c.L))
+        (fun m x => ∀ r, x = some r → ∃ n, loopN body n s m = some r) m
+        (admissible_flatOrder _ (by intro r h; cases h)))
+    exact admissible_pi _ fun s => admissible_pi _ fun m => h s m
+  · intro f ih s m r h
+    simp only [bind, StateT.bind] at h
+    cases hb : body s m with
+    | none => simp [hb] at h
+    | some p =>
+      obtain ⟨o, m₁⟩ := p
+      simp only [hb, Option.bind_some] at h
+      cases o with
+      | next s' =>
+        obtain ⟨n, hn⟩ := ih s' m₁ r h
+        exact ⟨n + 1, by simpa [loopN, bind, StateT.bind, hb] using hn⟩
+      | brk b => exact ⟨1, by simpa [loopN, bind, StateT.bind, hb] using h⟩
+      | ret r' => exact ⟨1, by simpa [loopN, bind, StateT.bind, hb] using h⟩
+
+theorem bind_eq {c : Ctx} {x : M c α} {f : α → M c β} {m : Machine c.L} {r : β × Machine c.L}
+    (h : (x >>= f) m = some r) :
+    ∃ a m₁, x m = some (a, m₁) ∧ f a m₁ = some r := by
+  simp only [bind, StateT.bind, Option.bind_eq_some_iff] at h
+  obtain ⟨⟨a, m₁⟩, h₁, h₂⟩ := h
+  exact ⟨a, m₁, h₁, h₂⟩
+
+/-! One rule for each kind of statement. -/
+
+namespace Sound
+
+variable {P : Program} {c : Ctx}
+
+/-- An assignment of a value that is always defined. -/
+theorem assign {k : M c α} (he : e.eval P.ptrBits l = some v)
+    (h : Sound P c ss (l.set x v) k Q) : Sound P c (.assign x e :: ss) l k Q := by
+  intro m a m' hk
+  obtain ⟨o, l', hx, hq⟩ := h m a m' hk
+  exact ⟨o, l', .assign he hx, hq⟩
+
+/-- An assignment of a value that may be undefined. -/
+theorem assignOpt {o : Option α} {k : α → M c β} {toVal : α → Val}
+    (he : ∀ a, o = some a → e.eval P.ptrBits l = some (toVal a))
+    (h : ∀ a, Sound P c ss (l.set x (toVal a)) (k a) Q) :
+    Sound P c (.assign x e :: ss) l (liftM o >>= k) Q := by
+  cases o with
+  | none => intro _ _ _ hk; cases hk
+  | some a => exact assign (he a rfl) (h a)
+
+/-- `assignOpt` when the value is returned right away: Lean writes
+`do let a ← o; return a` as `o`. -/
+theorem assignOptRet {o : Option α} {toVal : α → Val}
+    (he : ∀ a, o = some a → e.eval P.ptrBits l = some (toVal a))
+    (h : ∀ a, Sound P c ss (l.set x (toVal a)) (pure a) Q) :
+    Sound P c (.assign x e :: ss) l (liftM o) Q := by
+  simpa using assignOpt (k := pure) he h
+
+theorem ite {b : BitVec 1} (he : e.eval P.ptrBits l = some (.int b))
+    (ht : Sound P c (thn ++ ss) l x Q) (hf : Sound P c (els ++ ss) l y Q) :
+    Sound P c (.ite e thn els :: ss) l (if b = 1#1 then x else y) Q := by
+  intro m a m' hk
+  have hb : (e.eval P.ptrBits l).bind Val.toBool = some (b == 1#1) := by
+    simp [he, Val.toBool]
+  split at hk
+  · obtain ⟨o, l', hx, hq⟩ := ht m a m' hk
+    exact ⟨o, l', .ite hb (by simp [*]), hq⟩
+  · obtain ⟨o, l', hx, hq⟩ := hf m a m' hk
+    exact ⟨o, l', .ite hb (by simp [*]), hq⟩
+
+/-- A low spec without a result says nothing. -/
+theorem fail : Sound P c ss l (failure : M c α) Q := by
+  intro _ _ _ hk; cases hk
+
+theorem nil (h : Q a .normal l) : Sound P c [] l (pure a) Q := by
+  intro m _ _ hk; cases hk
+  exact ⟨_, _, .nil, h⟩
+
+/-- Undefined unless the condition is true. -/
+theorem assume {b : BitVec 1} {k : M c α} (he : e.eval P.ptrBits l = some (.int b))
+    (h : Sound P c ss l k Q) :
+    Sound P c (.assume e :: ss) l (if b = 1#1 then k else failure) Q := by
+  intro m a m' hk
+  split at hk
+  · obtain ⟨o, l', hx, hq⟩ := h m a m' hk
+    exact ⟨o, l', .assume (by simp [*, Val.toBool]) hx, hq⟩
+  · cases hk
+
+theorem brk (h : Q a .brk l) : Sound P c (.brk :: ss) l (pure a) Q := by
+  intro m _ _ hk; cases hk
+  exact ⟨_, _, .brk, h⟩
+
+theorem cont (h : Q a .cont l) : Sound P c (.cont :: ss) l (pure a) Q := by
+  intro m _ _ hk; cases hk
+  exact ⟨_, _, .cont, h⟩
+
+theorem ret (he : e.eval P.ptrBits l = some v) (h : Q a (.ret (some v)) l) :
+    Sound P c (.ret (some e) :: ss) l (pure a) Q := by
+  intro m _ _ hk; cases hk
+  exact ⟨_, _, .ret he, h⟩
+
+theorem retVoid (h : Q a (.ret none) l) : Sound P c (.ret none :: ss) l (pure a) Q := by
+  intro m _ _ hk; cases hk
+  exact ⟨_, _, .retVoid, h⟩
+
+private theorem loopN_sound {f : σ → M c (LoopStep σ β ρ)} {k : β ⊕ ρ → M c α}
+    (Γ : σ → Locals → Prop) (B : β → Locals → Prop) (toRet : ρ → Option Val)
+    (hs : Γ s l)
+    (hbody : ∀ s l, Γ s l → Sound P c body l (f s) (LoopPost Γ B toRet))
+    (hbrk : ∀ b l, B b l → Sound P c ss l (k (.inl b)) Q)
+    (hret : ∀ r l m a m', k (.inr r) m = some (a, m') → m' = m ∧ Q a (.ret (toRet r)) l) :
+    Sound P c (.loop body :: ss) l (loopN f n s >>= k) Q := by
+  induction n generalizing s l with
+  | zero => intro _ _ _ hk; cases hk
+  | succ n ih =>
+    intro m a m' hk
+    simp only [loopN, bind_assoc] at hk
+    obtain ⟨o, m₁, h₁, h₂⟩ := bind_eq hk
+    obtain ⟨o', l₁, hx, hq⟩ := hbody s l hs _ _ _ h₁
+    cases o with
+    | next s =>
+      obtain ⟨o, l', hy, hq'⟩ := ih hq.2 _ _ _ h₂
+      exact ⟨o, l', .loopNext hx hq.1 hy, hq'⟩
+    | brk b =>
+      cases hq.1
+      obtain ⟨o, l', hy, hq'⟩ := hbrk b l₁ hq.2 _ _ _ h₂
+      exact ⟨o, l', .loopBrk hx hy, hq'⟩
+    | ret r =>
+      cases hq
+      obtain ⟨rfl, hq'⟩ := hret r l₁ _ _ _ h₂
+      exact ⟨_, l₁, .loopRet hx, hq'⟩
+
+theorem loop {f : σ → M c (LoopStep σ β ρ)} {k : β ⊕ ρ → M c α}
+    (Γ : σ → Locals → Prop) (B : β → Locals → Prop) (toRet : ρ → Option Val)
+    (hs : Γ s l)
+    (hbody : ∀ s l, Γ s l → Sound P c body l (f s) (LoopPost Γ B toRet))
+    (hbrk : ∀ b l, B b l → Sound P c ss l (k (.inl b)) Q)
+    (hret : ∀ r l m a m', k (.inr r) m = some (a, m') → m' = m ∧ Q a (.ret (toRet r)) l) :
+    Sound P c (.loop body :: ss) l (Spolean.loop f s >>= k) Q := by
+  intro m a m' hk
+  obtain ⟨r, m₁, h₁, h₂⟩ := bind_eq hk
+  obtain ⟨n, hn⟩ := loop_loopN f s m _ h₁
+  refine loopN_sound (n := n) Γ B toRet hs hbody hbrk hret m a m' ?_
+  simp only [bind, StateT.bind, hn, Option.bind_some]
+  exact h₂
+
+/-- What the low spec of a function computes, the function returns. -/
+theorem returns {f : Func} {x : M c α} {m m' : Machine c.L} (toRet : α → Option Val)
+    (hl : Locals.ofArgs f.params args = some l)
+    (hs : Sound P c f.body l x fun a o _ => o = .ret (toRet a))
+    (h : x m = some (a, m')) : f.Returns P c.L c.env args m (toRet a) m' := by
+  obtain ⟨_, l', hx, rfl⟩ := hs m a m' h
+  exact ⟨l, l', hl, hx⟩
+
+end Sound
+
+/-- For `select`. -/
+theorem ite_some_int {p : Prop} [Decidable p] {w : Nat} (a b : BitVec w) :
+    (if p then some (Val.int a) else some (Val.int b)) = some (.int (if p then a else b)) := by
+  split <;> rfl
+
+/-- Proves that an expression has a value. -/
+macro "low_eval" : tactic =>
+  `(tactic| simp [Expr.eval, Locals.set, Val.bool, Val.toBool, Pred.cmpInt, CastOp.eval,
+    ite_some_int, *])
+
+end Spolean
