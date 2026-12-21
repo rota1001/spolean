@@ -5,8 +5,8 @@ namespace Spolean
 
 /-- A loop ends and `Post` holds afterwards, if every iteration keeps `Inv` and
 makes `rank` smaller. -/
-theorem loop_rule {c : Ctx} {m : Machine c.L} {body : σ → M c (LoopStep σ β ρ)}
-    (Inv : σ → Machine c.L → Prop) (rank : σ → Nat) (Post : β ⊕ ρ → Machine c.L → Prop)
+theorem loop_rule {c : Ctx} {m : Machine} {body : σ → M c (LoopStep σ β ρ)}
+    (Inv : σ → Machine → Prop) (rank : σ → Nat) (Post : β ⊕ ρ → Machine → Prop)
     (step : ∀ s m, Inv s m → ∃ o m', body s m = some (o, m') ∧
       match o with
       | .next s' => Inv s' m' ∧ rank s' < rank s
@@ -38,9 +38,9 @@ private theorem loop_loopN {c : Ctx} (body : σ → M c (LoopStep σ β ρ)) :
     ∀ s m r, loop body s m = some r → ∃ n, loopN body n s m = some r := by
   apply loop.fixpoint_induct body
     (motive := fun f => ∀ s m r, f s m = some r → ∃ n, loopN body n s m = some r)
-  · have h := fun (s : σ) (m : Machine c.L) => @admissible_apply σ (fun _ => M c (β ⊕ ρ)) _
+  · have h := fun (s : σ) (m : Machine) => @admissible_apply σ (fun _ => M c (β ⊕ ρ)) _
       (fun s x => ∀ r, x m = some r → ∃ n, loopN body n s m = some r) s
-      (admissible_apply (β := fun _ => Option ((β ⊕ ρ) × Machine c.L))
+      (admissible_apply (β := fun _ => Option ((β ⊕ ρ) × Machine))
         (fun m x => ∀ r, x = some r → ∃ n, loopN body n s m = some r) m
         (admissible_flatOrder _ (by intro r h; cases h)))
     exact admissible_pi _ fun s => admissible_pi _ fun m => h s m
@@ -58,7 +58,7 @@ private theorem loop_loopN {c : Ctx} (body : σ → M c (LoopStep σ β ρ)) :
       | brk b => exact ⟨1, by simpa [loopN, bind, StateT.bind, hb] using h⟩
       | ret r' => exact ⟨1, by simpa [loopN, bind, StateT.bind, hb] using h⟩
 
-theorem bind_eq {c : Ctx} {x : M c α} {f : α → M c β} {m : Machine c.L} {r : β × Machine c.L}
+theorem bind_eq {c : Ctx} {x : M c α} {f : α → M c β} {m : Machine} {r : β × Machine}
     (h : (x >>= f) m = some r) :
     ∃ a m₁, x m = some (a, m₁) ∧ f a m₁ = some r := by
   simp only [bind, StateT.bind, Option.bind_eq_some_iff] at h
@@ -184,12 +184,12 @@ theorem loop {f : σ → M c (LoopStep σ β ρ)} {k : β ⊕ ρ → M c α}
   exact h₂
 
 /-- What the low spec of a function computes, the function returns. -/
-theorem returns {f : Func} {x : M c α} {m m' : Machine c.L} (toRet : α → Option Val)
+theorem returns {f : Func} {x : M c α} {m m' : Machine} (toRet : α → Option Val)
     (hl : Locals.ofArgs f.params args = some l)
     (hs : Sound P c f.body l x fun a o _ => o = .ret (toRet a))
-    (h : x m = some (a, m')) : f.Returns P c.L c.env args m (toRet a) m' := by
+    (h : x m = some (a, m')) : f.Returns P c.L c.env args m (toRet a) (m.afterCall m') := by
   obtain ⟨_, l', hx, rfl⟩ := hs m a m' h
-  exact ⟨l, l', hl, hx⟩
+  exact ⟨l, l', m', hl, hx, rfl⟩
 
 end Sound
 

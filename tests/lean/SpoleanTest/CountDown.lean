@@ -6,11 +6,12 @@ import SpoleanTest.Gen.Low
 namespace Spolean.Test
 open SpoleanTest.Gen.Code SpoleanTest.Gen.Low
 
-theorem countDown_one (L : Layer) (env : Env L) (m : Machine L) :
+theorem countDown_one (L : Layer) (env : Env) (m : Machine) :
     Fn.«count_down».Returns program L env [.int 1#32] m (some (.int 1#32)) m := by
   apply Exists.intro
   apply Exists.intro
-  apply And.intro rfl
+  apply Exists.intro m
+  refine ⟨rfl, ?_, by simp⟩
   iterate 4 apply Exec.assign rfl
   apply Exec.loopNext (o₁ := .cont)
   · apply Exec.assign rfl
@@ -24,14 +25,14 @@ theorem countDown_one (L : Layer) (env : Env L) (m : Machine L) :
     exact .ret rfl
 
 /-- Undefined behavior has no execution. -/
-example (L : Layer) (env : Env L) (m m' : Machine L) (l l' : Locals) (o : Res) :
+example (L : Layer) (env : Env) (m m' : Machine) (l l' : Locals) (o : Res) :
     ¬ Exec program L env [.assign "x" (.bin .udiv {} 32 (.int 32 1) (.int 32 0)), .ret none]
       l m o l' m' := by
   intro h
   cases h with | assign h => cases h
 
 /-- Neither has a loop that does not end. -/
-example (L : Layer) (env : Env L) (m m' : Machine L) (l l' : Locals) (o : Res) :
+example (L : Layer) (env : Env) (m m' : Machine) (l l' : Locals) (o : Res) :
     ¬ Exec program L env [.loop [.cont]] l m o l' m' := by
   generalize hs : [Stmt.loop [.cont]] = ss
   intro h
@@ -44,7 +45,7 @@ example (L : Layer) (env : Env L) (m m' : Machine L) (l l' : Locals) (o : Res) :
 /-! ## What it computes -/
 
 /-- The invariant is that `n + steps` is the argument, the rank is `n`. -/
-theorem countDown.low_spec {c : Ctx} {m : Machine c.L} {n₀ : BitVec 32}
+theorem countDown.low_spec {c : Ctx} {m : Machine} {n₀ : BitVec 32}
     (h : n₀.toNat < 2 ^ 31) :
     «count_down».low c n₀ m = some (n₀, m) := by
   suffices hl : ∃ r m', loop («count_down».loop0 c) (n₀, 0#32) m = some (r, m') ∧
@@ -73,9 +74,9 @@ theorem countDown.low_spec {c : Ctx} {m : Machine c.L} {n₀ : BitVec 32}
     · congr 1; apply BitVec.eq_of_toNat_eq; omega
 
 /-- For `n ≥ 0`, calling `count_down(n)` returns `n`. -/
-theorem countDown_spec (L : Layer) (env : Env L) (m : Machine L) (n : BitVec 32)
+theorem countDown_spec (L : Layer) (env : Env) (m : Machine) (n : BitVec 32)
     (h : n.toNat < 2 ^ 31) :
     Fn.«count_down».Returns program L env [.int n] m (some (.int n)) m :=
-  «count_down».sound (c := ⟨L, env⟩) (countDown.low_spec h)
+  by simpa using «count_down».sound (c := ⟨L, env⟩) (countDown.low_spec h)
 
 end Spolean.Test

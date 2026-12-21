@@ -110,7 +110,7 @@ int main(void) {
     printf("namespace SpoleanTest.Gen.Guards\n");
     printf("open Spolean SpoleanTest.Gen.Low\n\n");
     printf("def ctx : Ctx := ⟨.empty, fun _ s => s⟩\n");
-    printf("def run (x : M ctx α) : Option α := (x ⟨(), 0⟩).map (·.1)\n\n");
+    printf("def run (x : M ctx α) : Option α := (x default).map (·.1)\n\n");
     G1(count_down, 0);
     G1(count_down, 5);
     G1(count_down, -5);

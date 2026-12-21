@@ -844,13 +844,14 @@ Lines FunctionPrinter::print() {
                   arg(retType()) + " := do");
     append(Out, Body.Low, 2);
     Out.push_back("");
-    Out.push_back("theorem " + Name + ".sound {c : Ctx} {m m' : Machine c.L}" +
+    Out.push_back("theorem " + Name + ".sound {c : Ctx} {m m' : Machine}" +
                   Implicit + " {" + R + " : " + retType() + "}");
     Out.push_back("    (h : " + Name + ".low c" + Args + " m = some (" + R +
                   ", m')) :");
     Out.push_back("    Fn." + Name + ".Returns program c.L c.env [" +
                   llvm::join(Vals, ", ") + "] m " +
-                  (RetBits ? "(some (.int " + R + "))" : "none") + " m' := by");
+                  (RetBits ? "(some (.int " + R + "))" : "none") +
+                  " (m.afterCall m') := by");
     Out.push_back("  refine Sound.returns (" + toRet() + ")");
     Out.push_back("    (l := " + Locals + ") rfl ?_ h");
     append(Out, Body.Proof, 2);

@@ -4,10 +4,10 @@ namespace Spolean
 
 structure Ctx where
   L : Layer
-  env : Env L
+  env : Env
 
 /-- A computation that changes the machine, or fails. -/
-abbrev M (c : Ctx) := StateT (Machine c.L) Option
+abbrev M (_c : Ctx) := StateT Machine Option
 
 /-- How one iteration of a loop ends -/
 inductive LoopStep (σ β ρ : Type) where
