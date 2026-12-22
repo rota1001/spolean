@@ -12,7 +12,7 @@ class raw_ostream;
 namespace spolean {
 
 struct LeanPrinterOptions {
-    /// Lean namespace of the generated definitions, e.g. Actort.Code.Sched.
+    /// Lean namespace of the generated definitions, e.g. Foo.Code.
     std::string Namespace = "Generated";
 };
 
@@ -25,6 +25,8 @@ std::string identifier(const std::string &Name);
 const char *getName(BinaryOp Op);
 /// A value of `Flags`.
 std::string flags(const ArithFlags &F);
+/// A value of `Ty`.
+std::string printType(const Type &T);
 
 void printLean(const Module &M, const LeanPrinterOptions &Options,
                llvm::raw_ostream &OS);

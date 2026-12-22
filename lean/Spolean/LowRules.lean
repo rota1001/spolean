@@ -183,6 +183,83 @@ theorem loop {f : σ → M c (LoopStep σ β ρ)} {k : β ⊕ ρ → M c α}
   simp only [bind, StateT.bind, hn, Option.bind_some]
   exact h₂
 
+/-- Lean writes `do let a ← x; return a` as `x`. -/
+theorem bind_pure {x : M c α} (h : Sound P c ss l (x >>= pure) Q) : Sound P c ss l x Q := by
+  simpa using h
+
+theorem loadInt {k : BitVec w → M c α} (hp : p.eval P.ptrBits l = some (.ptr a))
+    (h : ∀ b, Sound P c ss (l.set x (.int b)) (k b) Q) :
+    Sound P c (.load x (.int w) p false :: ss) l (Spolean.loadInt w a >>= k) Q := by
+  intro m r m' hk
+  obtain ⟨b, m₁, h₁, h₂⟩ := bind_eq hk
+  simp only [Spolean.loadInt, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨v, hv, b', hb, rfl, rfl⟩ := h₁
+  cases Val.toBV_some hb
+  obtain ⟨o, l', hx, hq⟩ := h b' m r m' h₂
+  exact ⟨o, l', .load hp rfl hv hx, hq⟩
+
+theorem loadPtr {k : Ptr → M c α} (hp : p.eval P.ptrBits l = some (.ptr a))
+    (h : ∀ q, Sound P c ss (l.set x (.ptr q)) (k q) Q) :
+    Sound P c (.load x .ptr p false :: ss) l (Spolean.loadPtr a >>= k) Q := by
+  intro m r m' hk
+  obtain ⟨q, m₁, h₁, h₂⟩ := bind_eq hk
+  simp only [Spolean.loadPtr, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨v, hv, q', hq, rfl, rfl⟩ := h₁
+  cases Val.toPtr_some hq
+  obtain ⟨o, l', hx, hq⟩ := h q' m r m' h₂
+  exact ⟨o, l', .load hp rfl hv hx, hq⟩
+
+theorem store {k : M c α} (hp : p.eval P.ptrBits l = some (.ptr a))
+    (he : e.eval P.ptrBits l = some v) (hk : v.kind = t.kind) (h : Sound P c ss l k Q) :
+    Sound P c (.store t p e false :: ss) l (Spolean.store v a >>= fun _ => k) Q := by
+  intro m r m' hx
+  obtain ⟨_, m₁, h₁, h₂⟩ := bind_eq hx
+  simp only [Spolean.store, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨mem, hm, -, rfl⟩ := h₁
+  obtain ⟨o, l', hx, hq⟩ := h _ r m' h₂
+  exact ⟨o, l', .store hp he hk hm hx, hq⟩
+
+theorem alloca {k : Ptr → M c α} (h : ∀ q, Sound P c ss (l.set x (.ptr q)) (k q) Q) :
+    Sound P c (.alloca x t size :: ss) l (Spolean.alloca P.ptrBits t size >>= k) Q := by
+  intro m r m' hx
+  obtain ⟨q, m₁, h₁, h₂⟩ := bind_eq hx
+  simp only [Spolean.alloca, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨cells, hc, rfl, rfl⟩ := h₁
+  obtain ⟨o, l', hx, hq⟩ := h _ _ r m' h₂
+  exact ⟨o, l', .alloca hc hx, hq⟩
+
+/-- A call that stores the result. `hs` is the theorem `sound` of the callee. -/
+theorem call {fn : Func} {x : M c α} {k : α → M c β} {toVal : α → Val} (name : String)
+    (hs : ∀ m a m', x m = some (a, m') →
+      fn.Returns P c.L c.env vs m (some (toVal a)) (m.afterCall m'))
+    (hf : f.eval P.ptrBits l = some (.ptr (.addr (.glob name) 0)))
+    (hfn : P.func? name = some fn) (ha : Expr.evalList P.ptrBits l args = some vs)
+    (h : ∀ a, Sound P c ss (l.set y (toVal a)) (k a) Q) :
+    Sound P c (.call (some y) f args :: ss) l (Spolean.call x >>= k) Q := by
+  intro m r m' hx
+  obtain ⟨a, m₁, h₁, h₂⟩ := bind_eq hx
+  simp only [Spolean.call, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨⟨a', m₂⟩, hx₂, rfl, rfl⟩ := h₁
+  obtain ⟨l₀, l₁, m₃, hl, hb, he⟩ := hs m a' m₂ hx₂
+  obtain ⟨o, l', hx, hq⟩ := h a' _ r m' h₂
+  exact ⟨o, l', .call hf ha hfn hl hb rfl (he ▸ hx), hq⟩
+
+/-- A call that drops the result. -/
+theorem callDrop {fn : Func} {x : M c α} {k : α → M c β} {toRet : α → Option Val}
+    (name : String)
+    (hs : ∀ m a m', x m = some (a, m') → fn.Returns P c.L c.env vs m (toRet a) (m.afterCall m'))
+    (hf : f.eval P.ptrBits l = some (.ptr (.addr (.glob name) 0)))
+    (hfn : P.func? name = some fn) (ha : Expr.evalList P.ptrBits l args = some vs)
+    (h : ∀ a, Sound P c ss l (k a) Q) :
+    Sound P c (.call none f args :: ss) l (Spolean.call x >>= k) Q := by
+  intro m r m' hx
+  obtain ⟨a, m₁, h₁, h₂⟩ := bind_eq hx
+  simp only [Spolean.call, bind, Option.bind_eq_some_iff, pure, Option.some.injEq, Prod.mk.injEq] at h₁
+  obtain ⟨⟨a', m₂⟩, hx₂, rfl, rfl⟩ := h₁
+  obtain ⟨l₀, l₁, m₃, hl, hb, he⟩ := hs m a' m₂ hx₂
+  obtain ⟨o, l', hx, hq⟩ := h a' _ r m' h₂
+  exact ⟨o, l', .call hf ha hfn hl hb rfl (he ▸ hx), hq⟩
+
 /-- What the low spec of a function computes, the function returns. -/
 theorem returns {f : Func} {x : M c α} {m m' : Machine} (toRet : α → Option Val)
     (hl : Locals.ofArgs f.params args = some l)
@@ -198,9 +275,29 @@ theorem ite_some_int {p : Prop} [Decidable p] {w : Nat} (a b : BitVec w) :
     (if p then some (Val.int a) else some (Val.int b)) = some (.int (if p then a else b)) := by
   split <;> rfl
 
+/-- For `select` of pointers. -/
+theorem ite_some_ptr {p : Prop} [Decidable p] (a b : Ptr) :
+    (if p then some (Val.ptr a) else some (Val.ptr b)) = some (.ptr (if p then a else b)) := by
+  split <;> rfl
+
+/-- For an offset from a known block. -/
+theorem Ptr.add_addr : Ptr.add w (.addr b o) n =
+    if -2 ^ (w - 1) ≤ o + n ∧ o + n < 2 ^ (w - 1) then some (.addr b (o + n)) else none := rfl
+
+/-- `Option.bind_some` is proved by `rfl`, so `simp` uses it by unfolding, and
+the kernel then computes large constants. `simp` rewrites with this one. -/
+theorem Option.bind_some' (a : α) (f : α → Option β) : (some a).bind f = f a := by
+  rw [Option.bind]
+
 /-- Proves that an expression has a value. -/
 macro "low_eval" : tactic =>
-  `(tactic| simp [Expr.eval, Locals.set, Val.bool, Val.toBool, Pred.cmpInt, CastOp.eval,
-    ite_some_int, *])
+  `(tactic| simp [-Option.bind_some, Option.bind_some', Expr.eval, Expr.evalList, Expr.evalOffset, Locals.set, Val.bool, Val.toBool,
+    Val.toPtr, Pred.cmpInt, Pred.cmpPtr, CastOp.eval, Ptr.add_addr,
+    ite_some_int, ite_some_ptr, *])
+
+/-- `low_eval` for an expression that may be undefined; `h` says that the low
+spec has the value. -/
+macro "low_eval" " at " h:ident : tactic =>
+  `(tactic| (simp (failIfUnchanged := false) [Ptr.add_addr] at $h:ident; low_eval))
 
 end Spolean

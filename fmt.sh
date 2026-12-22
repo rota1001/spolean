@@ -2,7 +2,7 @@
 # Format spolean's own C++ sources with clang-format (style: .clang-format).
 # Usage: ./fmt.sh          rewrite files in place
 #        ./fmt.sh --check  report unformatted files, exit 1 if any
-# actort/ (a separate project) and build/ are not touched.
+# Only src/ and include/ are formatted.
 
 set -e
 cd "$(dirname "$0")"

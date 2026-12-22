@@ -12,7 +12,7 @@ class raw_ostream;
 namespace spolean {
 
 struct LowSpecPrinterOptions {
-    /// Lean namespace of the low specs, e.g. Actort.Low.Sched.
+    /// Lean namespace of the low specs, e.g. Foo.Low.
     std::string Namespace = "Generated.Low";
     /// Namespace of the code printed by printLean. It is also the name of the
     /// module that is imported.

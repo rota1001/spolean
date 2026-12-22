@@ -74,8 +74,8 @@ theorem Exec.deterministic {P : Program} {L : Layer} {env : Env} {m m₁ m₂ : 
     cases h₂ with
     | store hp' he' _ hm' h =>
       cases hp.symm.trans hp'; cases he.symm.trans he'; cases hm.symm.trans hm'; exact ih h
-  | alloca hc _ _ ih =>
-    cases h₂ with | alloca hc' _ h => cases hc.symm.trans hc'; exact ih h
+  | alloca hc _ ih =>
+    cases h₂ with | alloca hc' h => cases hc.symm.trans hc'; exact ih h
   | call hf hargs hfn hl _ hx _ ihb ih =>
     cases h₂ with
     | call hf' hargs' hfn' hl' hb' hx' h =>
@@ -91,6 +91,18 @@ theorem Exec.deterministic {P : Program} {L : Layer} {env : Env} {m m₁ m₂ : 
     | callPrim hf' hargs' _ hp' hr' hx' h =>
       cases hf.symm.trans hf'; cases hargs.symm.trans hargs'; cases hp.symm.trans hp'
       cases hr.symm.trans hr'; cases hx.symm.trans hx'; exact ih h
+
+theorem Val.toBV_some {v : Val} (h : v.toBV w = some b) : v = .int b := by
+  cases v with
+  | int v =>
+    simp only [Val.toBV] at h
+    split at h
+    · subst_vars; cases h; rfl
+    · cases h
+  | _ => simp [Val.toBV] at h
+
+theorem Val.toPtr_some {v : Val} (h : v.toPtr = some p) : v = .ptr p := by
+  cases v <;> simp_all [Val.toPtr]
 
 /-- A call of a function has at most one result. -/
 theorem Func.Returns.deterministic {P : Program} {L : Layer} {env : Env} {f : Func}

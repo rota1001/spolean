@@ -463,6 +463,8 @@ void Printer::module(const Module &M, const LeanPrinterOptions &Options) {
 
 } // namespace
 
+std::string printType(const Type &T) { return type(T); }
+
 void printLean(const Module &M, const LeanPrinterOptions &Options,
                llvm::raw_ostream &OS) {
     Printer(OS).module(M, Options);

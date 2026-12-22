@@ -104,7 +104,7 @@ example (L : Layer) (env : Env) :
       (.ret (some (.int 5#32))) (((Locals.empty.set "p" (.ptr (.addr (.obj 0) 0))).set "x"
         (.int 5#32))) { mem := (((mem.alloca [(0, .int 32)]).store (.int 5#32)
           (.addr (.obj 0) 0)).getD default) } := by
-  refine .alloca rfl (fun _ => rfl) ?_
+  refine .alloca rfl ?_
   refine .store rfl rfl rfl rfl ?_
   refine .load rfl rfl rfl ?_
   exact .ret rfl
@@ -115,7 +115,7 @@ example (L : Layer) (env : Env) (o : Res) (l' : Locals) (m' : Machine) :
       .empty m₀ o l' m' := by
   intro h
   cases h with
-  | alloca hc _ h =>
+  | alloca hc h =>
     cases hc
     cases h with | load hp hk hv => cases hp; cases hk; simp [Mem.load, Mem.alloca] at hv
 

@@ -7,3 +7,4 @@ cd "$(dirname "$0")"
 ./low/run.sh
 ./ops/run.sh
 ./mem/run.sh
+./lowmem/run.sh

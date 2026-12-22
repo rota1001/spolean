@@ -469,13 +469,13 @@ void FunctionLoader::convertInstruction(const Instruction &I, Block &Out) {
         Out.push_back(Stmt::make(AssignStmt{nameOf(I), E}));
         return;
     }
-    if (const auto *LI = dyn_cast<LoadInst>(&I)) {
+    if (const auto *LI = dyn_cast<LoadInst>(&I); LI && !LI->isAtomic()) {
         Out.push_back(Stmt::make(
             LoadStmt{nameOf(I), convertType(*LI->getType()),
                      operand(*LI->getPointerOperand()), LI->isVolatile()}));
         return;
     }
-    if (const auto *SI = dyn_cast<StoreInst>(&I)) {
+    if (const auto *SI = dyn_cast<StoreInst>(&I); SI && !SI->isAtomic()) {
         Out.push_back(Stmt::make(
             StoreStmt{convertType(*SI->getValueOperand()->getType()),
                       operand(*SI->getPointerOperand()),

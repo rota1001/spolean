@@ -80,7 +80,6 @@ inductive Exec (P : Program) (L : Layer) (env : Env) :
       Exec P L env (.store t p e false :: ss) l m o l' m'
   | alloca :
       t.cells P.ptrBits size = some cells →
-      (∀ ofs, m.mem.cells (.obj m.mem.nextObj) ofs = none) →
       Exec P L env ss (l.set x (.ptr (.addr (.obj m.mem.nextObj) 0)))
         { m with mem := m.mem.alloca cells } o l' m' →
       Exec P L env (.alloca x t size :: ss) l m o l' m'

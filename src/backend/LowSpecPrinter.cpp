@@ -30,6 +30,15 @@ void bullet(Lines &To, const Lines &From) {
 }
 
 bool isInt(const TypeRef &T) { return T->getKind() == Type::Kind::Int; }
+bool isPtr(const TypeRef &T) { return T->getKind() == Type::Kind::Ptr; }
+
+/// The type of a variable in the low spec.
+std::string leanType(const TypeRef &T) {
+    return isPtr(T) ? "Ptr" : "BitVec " + std::to_string(T->getBits());
+}
+
+/// The constructor of `Val` for a variable of type \p T.
+std::string valCtor(const TypeRef &T) { return isPtr(T) ? ".ptr" : ".int"; }
 
 bool isIdent(const std::string &S) {
     if (S.empty() || llvm::isDigit(S[0]))
@@ -50,6 +59,11 @@ std::string method(const std::string &Op, const std::string &X,
     if (isIdent(X))
         return X + "." + Op + " " + arg(Y);
     return "BitVec." + Op + " " + arg(X) + " " + arg(Y);
+}
+
+/// `X.toInt`.
+std::string toInt(const std::string &X) {
+    return isIdent(X) ? X + ".toInt" : "BitVec.toInt " + arg(X);
 }
 
 /// Unsigned, like the normal form of `simp`.
@@ -123,8 +137,9 @@ std::string conj(const std::vector<std::string> &Facts) {
 }
 
 /// The local variable \p Var has the value \p Term.
-std::string located(const std::string &Var, const std::string &Term) {
-    return "l " + quote(Var) + " = some (.int " + arg(Term) + ")";
+std::string located(const std::string &Var, const TypeRef &T,
+                    const std::string &Term) {
+    return "l " + quote(Var) + " = some (" + valCtor(T) + " " + arg(Term) + ")";
 }
 
 /// The variables an iteration passes to the next one and to the code after
@@ -151,10 +166,53 @@ void collectUses(const Expr &E, VarSet &Out) {
                        collectUses(*S.TrueValue, Out);
                        collectUses(*S.FalseValue, Out);
                    },
+                   [&](const GepExpr &G) {
+                       collectUses(*G.Base, Out);
+                       for (const auto &[I, Scale] : G.Indices)
+                           collectUses(*I, Out);
+                   },
                    // The other expressions make the low spec fail anyway.
                    [](const auto &) {},
                },
                E.Value);
+}
+
+/// The variables that a statement without control flow reads.
+void stmtUses(const Stmt &S, VarSet &Out) {
+    if (const auto *A = S.getIf<AssignStmt>())
+        collectUses(*A->Value, Out);
+    else if (const auto *A = S.getIf<AssumeStmt>())
+        collectUses(*A->Cond, Out);
+    else if (const auto *L = S.getIf<LoadStmt>())
+        collectUses(*L->Ptr, Out);
+    else if (const auto *St = S.getIf<StoreStmt>()) {
+        collectUses(*St->Ptr, Out);
+        collectUses(*St->Value, Out);
+    } else if (const auto *C = S.getIf<CallStmt>()) {
+        collectUses(*C->Callee, Out);
+        for (const ExprRef &A : C->Args)
+            collectUses(*A, Out);
+    }
+}
+
+/// The variable that a statement without control flow assigns.
+const std::string *stmtDst(const Stmt &S) {
+    if (const auto *A = S.getIf<AssignStmt>())
+        return &A->Dst;
+    if (const auto *L = S.getIf<LoadStmt>())
+        return &L->Dst;
+    if (const auto *A = S.getIf<AllocaStmt>())
+        return &A->Dst;
+    if (const auto *C = S.getIf<CallStmt>(); C && C->Dst)
+        return &*C->Dst;
+    return nullptr;
+}
+
+/// Whether \p S is a statement without control flow.
+bool isSimple(const Stmt &S) {
+    return S.getIf<AssignStmt>() || S.getIf<AssumeStmt>() ||
+           S.getIf<LoadStmt>() || S.getIf<StoreStmt>() ||
+           S.getIf<AllocaStmt>() || S.getIf<CallStmt>();
 }
 
 VarSet loopHead(const LoopStmt &L, const VarSet &After);
@@ -164,11 +222,10 @@ VarSet loopHead(const LoopStmt &L, const VarSet &After);
 VarSet liveBefore(const Block &B, size_t From, VarSet Live, const Exits &X) {
     for (size_t I = B.size(); I > From; I--) {
         const Stmt &S = *B[I - 1];
-        if (const auto *A = S.getIf<AssignStmt>()) {
-            Live.erase(A->Dst);
-            collectUses(*A->Value, Live);
-        } else if (const auto *A = S.getIf<AssumeStmt>()) {
-            collectUses(*A->Cond, Live);
+        if (isSimple(S)) {
+            if (const std::string *D = stmtDst(S))
+                Live.erase(*D);
+            stmtUses(S, Live);
         } else if (const auto *If = S.getIf<IfStmt>()) {
             VarSet Then = liveBefore(If->Then, 0, Live, X);
             Live = liveBefore(If->Else, 0, Live, X);
@@ -202,8 +259,8 @@ VarSet loopHead(const LoopStmt &L, const VarSet &After) {
 
 void collectAssigned(const Block &B, VarSet &Out) {
     for (const StmtRef &S : B) {
-        if (const auto *A = S->getIf<AssignStmt>()) {
-            Out.insert(A->Dst);
+        if (const std::string *D = stmtDst(*S)) {
+            Out.insert(*D);
         } else if (const auto *If = S->getIf<IfStmt>()) {
             collectAssigned(If->Then, Out);
             collectAssigned(If->Else, Out);
@@ -215,10 +272,8 @@ void collectAssigned(const Block &B, VarSet &Out) {
 
 void collectReads(const Block &B, VarSet &Out) {
     for (const StmtRef &S : B) {
-        if (const auto *A = S->getIf<AssignStmt>()) {
-            collectUses(*A->Value, Out);
-        } else if (const auto *A = S->getIf<AssumeStmt>()) {
-            collectUses(*A->Cond, Out);
+        if (isSimple(*S)) {
+            stmtUses(*S, Out);
         } else if (const auto *If = S->getIf<IfStmt>()) {
             collectUses(*If->Cond, Out);
             collectReads(If->Then, Out);
@@ -243,10 +298,10 @@ bool hasBreak(const Block &B) {
     return false;
 }
 
-/// Whether the assignment L[I] is followed by copies of its variable and the
+/// Whether the variable that L[I] assigns is followed by copies of it and the
 /// `ret` of one of them.
 bool returnsRightAway(const Block &L, size_t I) {
-    VarSet Copies{L[I]->getIf<AssignStmt>()->Dst};
+    VarSet Copies{*stmtDst(*L[I])};
     for (size_t J = I + 1; J < L.size(); J++) {
         if (const auto *A = L[J]->getIf<AssignStmt>()) {
             const auto *V = A->Value->getIf<VarExpr>();
@@ -254,7 +309,8 @@ bool returnsRightAway(const Block &L, size_t I) {
                 Copies.insert(A->Dst);
                 continue;
             }
-            if (!V && !A->Value->getIf<IntExpr>())
+            if (!V && !A->Value->getIf<IntExpr>() &&
+                !A->Value->getIf<NullExpr>())
                 return false;
             Copies.erase(A->Dst);
             continue;
@@ -268,10 +324,6 @@ bool returnsRightAway(const Block &L, size_t I) {
 
 const char *describe(const Stmt &S) {
     return std::visit(Overloaded{
-                          [](const LoadStmt &) { return "load"; },
-                          [](const StoreStmt &) { return "store"; },
-                          [](const AllocaStmt &) { return "alloca"; },
-                          [](const CallStmt &) { return "call"; },
                           [](const AtomicRmwStmt &) { return "atomicrmw"; },
                           [](const CmpXchgStmt &) { return "cmpxchg"; },
                           [](const FenceStmt &) { return "fence"; },
@@ -289,12 +341,17 @@ const VarSet Reserved = {
     "unless", "try",     "catch",   "finally", "import", "Type",   "Prop",
     "Sort",   "loop",    "failure", "pure",    "some",   "none",   "program",
     "Fn",     "Sound",   "BitVec",  "BinOp",   "Ctx",    "M",      "LoopStep",
-    "true",   "false",   "sorry",   "this"};
+    "true",   "false",   "sorry",   "this",    "Ptr",    "Block",  "Val",
+    "Ty",     "loadInt", "loadPtr", "store",   "alloca", "call"};
+
+/// The functions whose low specs are printed, by name.
+using Specs = std::map<std::string, const Function *>;
 
 class FunctionPrinter {
 public:
-    explicit FunctionPrinter(const Function &F)
-        : F(F), Name(identifier(F.Name)) {}
+    FunctionPrinter(const Function &F, const Specs &Callees, unsigned PtrBits)
+        : F(F), Name(identifier(F.Name)), Callees(Callees),
+          PtrBits(std::to_string(PtrBits)) {}
 
     /// The low spec, its loops and the proof. Nothing if Error is set.
     Lines print();
@@ -336,18 +393,20 @@ private:
     }
     std::string fresh(const std::string &Var);
     std::string type(const std::string &Var) const {
-        return "BitVec " + std::to_string(Bits.at(Var));
+        return leanType(Types.at(Var));
+    }
+    std::string located(const std::string &Var, const std::string &Term) const {
+        return spolean::located(Var, Types.at(Var), Term);
     }
     std::string tupleType(const std::vector<std::string> &Vars) const;
-    std::string retType() const {
-        return RetBits ? "BitVec " + std::to_string(*RetBits) : "Unit";
-    }
+    std::string retType() const { return RetTy ? leanType(RetTy) : "Unit"; }
     std::string toRet() const {
-        return RetBits ? "fun r => some (.int r)" : "fun _ => none";
+        return RetTy ? "fun r => some (" + valCtor(RetTy) + " r)"
+                     : "fun _ => none";
     }
 
-    std::optional<unsigned> bitsOf(const Expr &E) const;
-    bool inferBits(const Block &B);
+    TypeRef typeOf(const Expr &E) const;
+    bool inferTypes(const Block &B);
 
     Term term(const Expr &E, const Scope &S);
     Term operand(const Expr &E, const Scope &S);
@@ -356,6 +415,11 @@ private:
     /// Prints L[I..].
     Output list(const Block &L, size_t I, Scope S, const Context &C);
     void assign(const AssignStmt &A, bool Returns, Scope &S, Output &Out);
+    void bind(const std::string &Dst, const std::string &Low,
+              const std::string &Rule, bool Returns, Scope &S, Output &Out);
+    void load(const LoadStmt &Ld, bool Returns, Scope &S, Output &Out);
+    void store(const StoreStmt &St, const Scope &S, Output &Out);
+    void call(const CallStmt &Call, bool Returns, Scope &S, Output &Out);
     void ifStmt(const IfStmt &If, const Block &L, size_t I, const Scope &S,
                 const Context &C, Output &Out);
     void loopStmt(const LoopStmt &Lp, const Block &L, size_t I, const Scope &S,
@@ -365,8 +429,14 @@ private:
 
     const Function &F;
     std::string Name;
-    std::optional<unsigned> RetBits;
-    std::map<std::string, unsigned> Bits;
+    const Specs &Callees;
+    std::string PtrBits;
+    /// The return type, or null for `void`.
+    TypeRef RetTy;
+    /// Integers and pointers.
+    std::map<std::string, TypeRef> Types;
+    /// The variables that are read somewhere.
+    VarSet Reads;
     VarSet Used;
     /// The definitions of the loop bodies, inner loops first.
     std::vector<Lines> Helpers;
@@ -398,49 +468,62 @@ FunctionPrinter::tupleType(const std::vector<std::string> &Vars) const {
     return llvm::join(Types, " × ");
 }
 
-std::optional<unsigned> FunctionPrinter::bitsOf(const Expr &E) const {
+TypeRef FunctionPrinter::typeOf(const Expr &E) const {
     if (const auto *V = E.getIf<VarExpr>()) {
-        auto It = Bits.find(V->Name);
-        if (It == Bits.end())
-            return std::nullopt;
-        return It->second;
+        auto It = Types.find(V->Name);
+        return It == Types.end() ? nullptr : It->second;
     }
     if (const auto *I = E.getIf<IntExpr>())
-        return I->Value.getBitWidth();
+        return Type::getInt(I->Value.getBitWidth());
     if (const auto *B = E.getIf<BinaryExpr>())
-        return B->Bits;
+        return Type::getInt(B->Bits);
     if (E.getIf<ICmpExpr>())
-        return 1;
-    if (const auto *C = E.getIf<CastExpr>()) {
-        if (!isInt(C->DstTy))
-            return std::nullopt;
-        return C->DstTy->getBits();
-    }
+        return Type::getInt(1);
+    if (E.getIf<NullExpr>() || E.getIf<GlobalExpr>() || E.getIf<GepExpr>())
+        return Type::getPtr();
+    if (const auto *C = E.getIf<CastExpr>())
+        return isInt(C->DstTy) || isPtr(C->DstTy) ? C->DstTy : nullptr;
     if (const auto *S = E.getIf<SelectExpr>()) {
-        if (std::optional<unsigned> W = bitsOf(*S->TrueValue))
-            return W;
-        return bitsOf(*S->FalseValue);
+        if (TypeRef T = typeOf(*S->TrueValue))
+            return T;
+        return typeOf(*S->FalseValue);
     }
-    return std::nullopt;
+    return nullptr;
 }
 
-/// Finds the width of more variables. Returns whether it found any.
-bool FunctionPrinter::inferBits(const Block &B) {
+/// Finds the type of more variables. Returns whether it found any.
+bool FunctionPrinter::inferTypes(const Block &B) {
     bool Changed = false;
     for (const StmtRef &S : B) {
-        if (const auto *A = S->getIf<AssignStmt>()) {
-            if (Bits.count(A->Dst))
-                continue;
-            if (std::optional<unsigned> W = bitsOf(*A->Value)) {
-                Bits[A->Dst] = *W;
-                Changed = true;
-            }
-        } else if (const auto *If = S->getIf<IfStmt>()) {
-            Changed |= inferBits(If->Then);
-            Changed |= inferBits(If->Else);
-        } else if (const auto *L = S->getIf<LoopStmt>()) {
-            Changed |= inferBits(L->Body);
+        if (const auto *If = S->getIf<IfStmt>()) {
+            Changed |= inferTypes(If->Then);
+            Changed |= inferTypes(If->Else);
+            continue;
         }
+        if (const auto *L = S->getIf<LoopStmt>()) {
+            Changed |= inferTypes(L->Body);
+            continue;
+        }
+        const std::string *D = stmtDst(*S);
+        if (!D || Types.count(*D))
+            continue;
+        TypeRef T;
+        if (const auto *A = S->getIf<AssignStmt>())
+            T = typeOf(*A->Value);
+        else if (const auto *L = S->getIf<LoadStmt>())
+            T = L->Ty;
+        else if (S->getIf<AllocaStmt>())
+            T = Type::getPtr();
+        else if (const auto *C = S->getIf<CallStmt>()) {
+            const auto *G = C->Callee->getIf<GlobalExpr>();
+            auto It = G ? Callees.find(G->Name) : Callees.end();
+            if (It != Callees.end())
+                T = It->second->ReturnTy;
+        }
+        if (!T || (!isInt(T) && !isPtr(T)))
+            continue;
+        Types[*D] = T;
+        Changed = true;
     }
     return Changed;
 }
@@ -457,6 +540,41 @@ FunctionPrinter::Term FunctionPrinter::term(const Expr &E, const Scope &S) {
                 return Both("_");
             },
             [&](const IntExpr &I) { return Both(literal(I.Value)); },
+            [&](const NullExpr &) { return Both("Ptr.null"); },
+            [&](const GlobalExpr &G) {
+                return Both("Ptr.addr (.glob " + quote(G.Name) + ") 0");
+            },
+            [&](const GepExpr &G) {
+                // A constant offset from a global is always defined.
+                const auto *Glob = G.Base->getIf<GlobalExpr>();
+                if (Glob && G.Indices.empty() && G.Offset >= INT32_MIN &&
+                    G.Offset <= INT32_MAX)
+                    return Both("Ptr.addr (.glob " + quote(Glob->Name) + ") " +
+                                (G.Offset < 0
+                                     ? "(" + std::to_string(G.Offset) + ")"
+                                     : std::to_string(G.Offset)));
+                Term B = operand(*G.Base, S);
+                std::vector<std::string> Low, Proof;
+                if (G.Offset)
+                    Low.push_back(G.Offset < 0
+                                      ? "(" + std::to_string(G.Offset) + ")"
+                                      : std::to_string(G.Offset));
+                Proof = Low;
+                for (const auto &[I, Scale] : G.Indices) {
+                    Term T = operand(*I, S);
+                    std::string K = " * " + arg(std::to_string(Scale));
+                    Low.push_back(toInt(T.Low) + K);
+                    Proof.push_back(toInt(T.Proof) + K);
+                }
+                auto Sum = [](const std::vector<std::string> &Parts) {
+                    if (Parts.empty())
+                        return std::string("0");
+                    return arg(llvm::join(Parts, " + "));
+                };
+                std::string Add = "Ptr.add " + PtrBits + " ";
+                return Term{Add + arg(B.Low) + " " + Sum(Low),
+                            Add + arg(B.Proof) + " " + Sum(Proof), true};
+            },
             [&](const BinaryExpr &B) {
                 Term L = operand(*B.LHS, S), R = operand(*B.RHS, S);
                 std::string Op = std::string("BinOp.") + getName(B.Op) +
@@ -465,13 +583,18 @@ FunctionPrinter::Term FunctionPrinter::term(const Expr &E, const Scope &S) {
                             Op + arg(L.Proof) + " " + arg(R.Proof), true};
             },
             [&](const ICmpExpr &C) {
-                if (!isInt(C.OperandTy))
-                    fail("comparison of pointers");
+                if (isPtr(C.OperandTy) && C.Pred != Predicate::EQ &&
+                    C.Pred != Predicate::NE)
+                    fail("ordering of pointers");
+                else if (!isInt(C.OperandTy) && !isPtr(C.OperandTy))
+                    fail("comparison of aggregates");
                 Term L = operand(*C.LHS, S), R = operand(*C.RHS, S);
                 return Term{compare(C.Pred, L.Low, R.Low),
                             compare(C.Pred, L.Proof, R.Proof)};
             },
             [&](const CastExpr &C) {
+                if (C.Op == CastOp::BitCast && isPtr(C.SrcTy) && isPtr(C.DstTy))
+                    return operand(*C.Operand, S);
                 if (!isInt(C.SrcTy) || !isInt(C.DstTy) ||
                     C.Op == CastOp::BitCast)
                     fail("cast between pointers and integers");
@@ -506,7 +629,7 @@ FunctionPrinter::Term FunctionPrinter::term(const Expr &E, const Scope &S) {
                 return Both("_");
             },
             [&](const auto &) {
-                fail("pointers and aggregates");
+                fail("aggregates");
                 return Both("_");
             },
         },
@@ -540,8 +663,28 @@ FunctionPrinter::Output FunctionPrinter::list(const Block &L, size_t I, Scope S,
     Output Out;
     for (; I < L.size(); I++) {
         const Stmt &St = *L[I];
+        bool Returns = !C.InLoop && stmtDst(St) && returnsRightAway(L, I);
         if (const auto *A = St.getIf<AssignStmt>()) {
-            assign(*A, !C.InLoop && returnsRightAway(L, I), S, Out);
+            assign(*A, Returns, S, Out);
+            continue;
+        }
+        if (const auto *Ld = St.getIf<LoadStmt>()) {
+            load(*Ld, Returns, S, Out);
+            continue;
+        }
+        if (const auto *Sto = St.getIf<StoreStmt>()) {
+            store(*Sto, S, Out);
+            continue;
+        }
+        if (const auto *A = St.getIf<AllocaStmt>()) {
+            bind(A->Dst,
+                 "alloca " + PtrBits + " " + printType(*A->Ty) + " " +
+                     std::to_string(A->Size),
+                 "Sound.alloca", Returns, S, Out);
+            continue;
+        }
+        if (const auto *Call = St.getIf<CallStmt>()) {
+            call(*Call, Returns, S, Out);
             continue;
         }
         if (const auto *A = St.getIf<AssumeStmt>()) {
@@ -576,20 +719,22 @@ FunctionPrinter::Output FunctionPrinter::list(const Block &L, size_t I, Scope S,
 void FunctionPrinter::assign(const AssignStmt &A, bool Returns, Scope &S,
                              Output &Out) {
     Term T = term(*A.Value, S);
+    std::string Ctor = valCtor(Types.at(A.Dst));
     if (T.Partial) {
         std::string N = fresh(A.Dst);
         Out.Low.push_back("let " + N + " ← " + T.Low);
-        Out.Proof.push_back(std::string("refine Sound.") +
-                            (Returns ? "assignOptRet" : "assignOpt") +
-                            " (toVal := .int) (fun _ h => by low_eval) fun " +
-                            N + " => ?_");
+        Out.Proof.push_back(
+            std::string("refine Sound.") +
+            (Returns ? "assignOptRet" : "assignOpt") + " (toVal := " + Ctor +
+            ") (fun _ h => by low_eval at h) fun " + N + " => ?_");
         S[A.Dst] = {N, N};
         return;
     }
-    Out.Proof.push_back("refine Sound.assign (v := .int " + arg(T.Proof) +
-                        ") (by low_eval) ?_");
+    Out.Proof.push_back("refine Sound.assign (v := " + Ctor + " " +
+                        arg(T.Proof) + ") (by low_eval) ?_");
     // A copy needs no name of its own.
-    if (A.Value->getIf<VarExpr>() || A.Value->getIf<IntExpr>()) {
+    if (A.Value->getIf<VarExpr>() || A.Value->getIf<IntExpr>() ||
+        A.Value->getIf<NullExpr>()) {
         S[A.Dst] = {T.Low, T.Proof};
         return;
     }
@@ -598,6 +743,75 @@ void FunctionPrinter::assign(const AssignStmt &A, bool Returns, Scope &S,
     S[A.Dst] = {N, T.Proof};
 }
 
+/// `let Dst ← Low`, proved by `Rule` that takes the rest as a function.
+void FunctionPrinter::bind(const std::string &Dst, const std::string &Low,
+                           const std::string &Rule, bool Returns, Scope &S,
+                           Output &Out) {
+    std::string N = Reads.count(Dst) ? fresh(Dst) : "_";
+    Out.Low.push_back("let " + N + " ← " + Low);
+    if (Returns)
+        Out.Proof.push_back("refine Sound.bind_pure ?_");
+    Out.Proof.push_back("refine " + Rule + " fun " + N + " => ?_");
+    S[Dst] = {N, N};
+}
+
+void FunctionPrinter::load(const LoadStmt &Ld, bool Returns, Scope &S,
+                           Output &Out) {
+    if (Ld.IsVolatile)
+        fail("volatile load");
+    Term P = operand(*Ld.Ptr, S);
+    if (isPtr(Ld.Ty)) {
+        bind(Ld.Dst, "loadPtr " + arg(P.Low), "Sound.loadPtr (by low_eval)",
+             Returns, S, Out);
+        return;
+    }
+    bind(Ld.Dst,
+         "loadInt " + std::to_string(Ld.Ty->getBits()) + " " + arg(P.Low),
+         "Sound.loadInt (by low_eval)", Returns, S, Out);
+}
+
+void FunctionPrinter::store(const StoreStmt &St, const Scope &S, Output &Out) {
+    if (St.IsVolatile)
+        fail("volatile store");
+    if (!isInt(St.Ty) && !isPtr(St.Ty))
+        fail("store of an aggregate");
+    Term P = operand(*St.Ptr, S), V = operand(*St.Value, S);
+    Out.Low.push_back("store (" + valCtor(St.Ty) + " " + arg(V.Low) + ") " +
+                      arg(P.Low));
+    Out.Proof.push_back(
+        "refine Sound.store (by low_eval) (by low_eval) rfl ?_");
+}
+
+/// A call of a function with a low spec; its theorem `sound` proves it.
+void FunctionPrinter::call(const CallStmt &Call, bool Returns, Scope &S,
+                           Output &Out) {
+    const auto *G = Call.Callee->getIf<GlobalExpr>();
+    if (!G) {
+        fail("indirect call");
+        return;
+    }
+    auto It = Callees.find(G->Name);
+    if (It == Callees.end()) {
+        fail("call of " + G->Name + ", which has no low spec");
+        return;
+    }
+    std::string Callee = identifier(G->Name);
+    std::string X = "call (" + Callee + ".low c";
+    for (const ExprRef &A : Call.Args)
+        X += " " + arg(operand(*A, S).Low);
+    X += ")";
+    std::string Args = quote(G->Name) + " (fun _ _ _ h => " + Callee +
+                       ".sound h) (by low_eval) rfl (by low_eval)";
+    if (Call.Dst) {
+        bind(*Call.Dst, X,
+             "Sound.call (toVal := " + valCtor(It->second->ReturnTy) + ") " +
+                 Args,
+             Returns, S, Out);
+        return;
+    }
+    Out.Low.push_back("let _ ← " + X);
+    Out.Proof.push_back("refine Sound.callDrop " + Args + " fun _ => ?_");
+}
 /// Each branch continues with the rest of \p L, as `Exec.ite` does.
 void FunctionPrinter::ifStmt(const IfStmt &If, const Block &L, size_t I,
                              const Scope &S, const Context &C, Output &Out) {
@@ -791,26 +1005,26 @@ void FunctionPrinter::end(const Scope &S, const Context &C, Output &Out) {
 }
 
 Lines FunctionPrinter::print() {
-    if (isInt(F.ReturnTy))
-        RetBits = F.ReturnTy->getBits();
+    if (isInt(F.ReturnTy) || isPtr(F.ReturnTy))
+        RetTy = F.ReturnTy;
     else if (F.ReturnTy->getKind() != Type::Kind::Void)
-        fail("the return type is not an integer");
+        fail("the return type is not an integer or a pointer");
 
     Scope S;
     std::string Params, Implicit, Args, Locals = "Locals.empty";
     std::vector<std::string> Vals;
     for (const Param &P : F.Params) {
-        if (!isInt(P.Ty)) {
-            fail("the parameter " + P.Name + " is not an integer");
+        if (!isInt(P.Ty) && !isPtr(P.Ty)) {
+            fail("the parameter " + P.Name + " is not an integer or a pointer");
             continue;
         }
-        Bits[P.Name] = P.Ty->getBits();
+        Types[P.Name] = P.Ty;
         std::string N = fresh(P.Name);
         S[P.Name] = {N, N};
         Params += " (" + N + " : " + type(P.Name) + ")";
         Implicit += " {" + N + " : " + type(P.Name) + "}";
         Args += " " + N;
-        Vals.push_back(".int " + N);
+        Vals.push_back(valCtor(P.Ty) + " " + N);
     }
     // `Locals.ofArgs` sets the first parameter last.
     for (size_t I = F.Params.size(); I-- > 0;) {
@@ -820,13 +1034,14 @@ Lines FunctionPrinter::print() {
         Locals =
             Base + ".set " + quote(F.Params[I].Name) + " (" + Vals[I] + ")";
     }
-    while (inferBits(*F.Body)) {
+    while (inferTypes(*F.Body)) {
     }
+    collectReads(*F.Body, Reads);
     VarSet Assigned;
     collectAssigned(*F.Body, Assigned);
     for (const std::string &V : Assigned)
-        if (!Bits.count(V))
-            fail(V + " is not an integer");
+        if (!Types.count(V))
+            fail(V + " is not an integer or a pointer");
     if (!Error.empty())
         return {};
 
@@ -848,14 +1063,30 @@ Lines FunctionPrinter::print() {
                   Implicit + " {" + R + " : " + retType() + "}");
     Out.push_back("    (h : " + Name + ".low c" + Args + " m = some (" + R +
                   ", m')) :");
-    Out.push_back("    Fn." + Name + ".Returns program c.L c.env [" +
-                  llvm::join(Vals, ", ") + "] m " +
-                  (RetBits ? "(some (.int " + R + "))" : "none") +
-                  " (m.afterCall m') := by");
+    Out.push_back(
+        "    Fn." + Name + ".Returns program c.L c.env [" +
+        llvm::join(Vals, ", ") + "] m " +
+        (RetTy ? "(some (" + valCtor(RetTy) + " " + R + "))" : "none") +
+        " (m.afterCall m') := by");
     Out.push_back("  refine Sound.returns (" + toRet() + ")");
     Out.push_back("    (l := " + Locals + ") rfl ?_ h");
     append(Out, Body.Proof, 2);
     return Out;
+}
+
+/// The functions that \p B calls by name.
+void collectCallees(const Block &B, VarSet &Out) {
+    for (const StmtRef &S : B) {
+        if (const auto *C = S->getIf<CallStmt>()) {
+            if (const auto *G = C->Callee->getIf<GlobalExpr>())
+                Out.insert(G->Name);
+        } else if (const auto *If = S->getIf<IfStmt>()) {
+            collectCallees(If->Then, Out);
+            collectCallees(If->Else, Out);
+        } else if (const auto *L = S->getIf<LoopStmt>()) {
+            collectCallees(L->Body, Out);
+        }
+    }
 }
 
 } // namespace
@@ -867,18 +1098,51 @@ void printLowSpec(const Module &M, const LowSpecPrinterOptions &Options,
     OS << "import " << Options.CodeNamespace << "\n\n";
     OS << "namespace " << Options.Namespace << "\n";
     OS << "open Spolean " << Options.CodeNamespace << "\n\n";
+    // The low specs use the width of pointers instead of `program.ptrBits`.
+    OS << "@[simp] theorem program_ptrBits : program.ptrBits = " << M.PtrBits
+       << " := rfl\n\n";
+
+    // A caller comes after its callees.
+    std::vector<const Function *> Todo;
+    VarSet WithBody;
     for (const Function &F : M.Functions) {
         if (F.IsPrimitive || F.IsDeclaration || !F.Body)
             continue;
-        FunctionPrinter P(F);
-        Lines Out = P.print();
-        if (!P.Error.empty()) {
-            OS << "-- " << identifier(F.Name) << ": " << P.Error << "\n\n";
-            continue;
+        Todo.push_back(&F);
+        WithBody.insert(F.Name);
+    }
+    Specs Printed;
+    VarSet Done;
+    while (!Todo.empty()) {
+        std::vector<const Function *> Later;
+        for (const Function *F : Todo) {
+            VarSet Callees;
+            collectCallees(*F->Body, Callees);
+            bool Ready = llvm::all_of(Callees, [&](const std::string &C) {
+                return !WithBody.count(C) || Done.count(C);
+            });
+            if (!Ready) {
+                Later.push_back(F);
+                continue;
+            }
+            Done.insert(F->Name);
+            FunctionPrinter P(*F, Printed, M.PtrBits);
+            Lines Out = P.print();
+            if (!P.Error.empty()) {
+                OS << "-- " << identifier(F->Name) << ": " << P.Error << "\n\n";
+                continue;
+            }
+            Printed[F->Name] = F;
+            for (const std::string &L : Out)
+                OS << L << "\n";
+            OS << "\n";
         }
-        for (const std::string &L : Out)
-            OS << L << "\n";
-        OS << "\n";
+        if (Later.size() == Todo.size()) {
+            for (const Function *F : Later)
+                OS << "-- " << identifier(F->Name) << ": recursion\n\n";
+            break;
+        }
+        Todo = std::move(Later);
     }
     OS << "end " << Options.Namespace << "\n";
 }

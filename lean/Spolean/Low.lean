@@ -9,6 +9,31 @@ structure Ctx where
 /-- A computation that changes the machine, or fails. -/
 abbrev M (_c : Ctx) := StateT Machine Option
 
+section
+variable {c : Ctx}
+
+def loadInt (w : Nat) (p : Ptr) : M c (BitVec w) := fun m => do
+  let v ← m.mem.load (.int w) p
+  return (← v.toBV w, m)
+
+def loadPtr (p : Ptr) : M c Ptr := fun m => do
+  let v ← m.mem.load .ptr p
+  return (← v.toPtr, m)
+
+def store (v : Val) (p : Ptr) : M c Unit := fun m => do
+  return ((), { m with mem := ← m.mem.store v p })
+
+def alloca (ptrBits : Nat) (t : Ty) (size : Nat) : M c Ptr := fun m => do
+  let cells ← t.cells ptrBits size
+  return (.addr (.obj m.mem.nextObj) 0, { m with mem := m.mem.alloca cells })
+
+/-- Runs the low spec of a called function. Its `alloca`s are freed after it. -/
+def call (x : M c α) : M c α := fun m => do
+  let (a, m') ← x m
+  return (a, m.afterCall m')
+
+end
+
 /-- How one iteration of a loop ends -/
 inductive LoopStep (σ β ρ : Type) where
   | next (s : σ)
